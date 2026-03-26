@@ -1,0 +1,20 @@
+version: "3.9"
+
+services:
+  notas:
+    build: .
+    container_name: notas-app
+    ports:
+      - "8000:8000"
+    volumes:
+      - notas_data:/app/backend/data
+    environment:
+      - PYTHONUNBUFFERED=1
+      - APP_USER=admin
+      - APP_PASSWORD=admin123
+      - SECRET_KEY=cambiar-por-una-clave-segura-en-produccion
+    restart: unless-stopped
+
+volumes:
+  notas_data:
+    driver: local

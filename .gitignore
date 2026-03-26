@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+venv/
+.venv/
+
+# Entorno local
+.env
+
+# Datos de usuario (no versionar notas personales)
+backend/data/notes.json
+backend/data/notes.bak
+
+# Docker
+*.log
