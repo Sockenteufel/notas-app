@@ -57,6 +57,12 @@ header h1 span.logo {
   font-size: 1.5rem;
 }
 
+header h1 span.app-title {
+  font-family: 'Uncial Antiqua', cursive;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+}
+
 .btn-new {
   background: var(--primary);
   color: var(--text);

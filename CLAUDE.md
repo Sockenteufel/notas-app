@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```cmd
 iniciar.bat
 ```
-El script crea el entorno virtual `venv/`, sincroniza dependencias con `pip install -r requirements.txt` y lanza el servidor con hot-reload en `http://localhost:8000`.
+El script crea el entorno virtual `venv/` si no existe, sincroniza dependencias y lanza el servidor con hot-reload en `http://localhost:8000`.
 
 **Manual (desde cualquier SO):**
 ```bash
@@ -22,20 +22,14 @@ python main.py
 docker compose up -d --build
 ```
 
-**Publicar imagen en Docker Hub:**
-```bash
-docker build -t <usuario>/notas-app:latest .
-docker push <usuario>/notas-app:latest
-```
-
 **API interactiva:** `http://localhost:8000/docs`
+
+No hay tests automatizados en este proyecto.
 
 ## Credenciales y configuracion
 
-Las credenciales se resuelven desde variables de entorno. La fuente depende del entorno:
-
-- **Pruebas locales**: `config.py` detecta si existe `.env` en la raiz del proyecto y lo carga con `python-dotenv`. El archivo `.env` no se copia a la imagen Docker.
-- **Docker**: las variables llegan del bloque `environment` en `docker-compose.yml`. Cambiar `APP_PASSWORD` y `SECRET_KEY` antes de desplegar en produccion.
+- **Pruebas locales**: crear `.env` en la raiz del proyecto; `config.py` lo carga con `python-dotenv`.
+- **Docker**: las variables llegan del bloque `environment` en `docker-compose.yml`.
 
 Variables requeridas:
 
@@ -43,9 +37,7 @@ Variables requeridas:
 |---|---|
 | `APP_USER` | Nombre de usuario para el login |
 | `APP_PASSWORD` | Contraseña para el login |
-| `SECRET_KEY` | Firma la cookie de sesion de Starlette (no se usa en la API) |
-
-`config.py` centraliza la lectura de estas tres variables y exporta las constantes `APP_USER`, `APP_PASSWORD`, `SECRET_KEY`.
+| `SECRET_KEY` | Firma la cookie de sesion de Starlette |
 
 ## Arquitectura
 
@@ -59,7 +51,7 @@ backend/routers/notes.py    ← 6 endpoints bajo /api/notes; todos requieren Dep
 backend/services/storage.py ← unica capa de persistencia; lee/escribe backend/data/notes.json
 backend/models/note.py      ← modelos Pydantic: Note, NoteCreate, NoteUpdate
 
-frontend/login.html         ← formulario de login; maneja 401 via fetch sin recargar pagina
+frontend/login.html         ← formulario de login; detecta error via header X-Login-Error: 1
 frontend/index.html         ← shell HTML de la app; carga app.js como ES module
 frontend/js/app.js          ← orquestador: estado global (notes[]), handlers de eventos
 frontend/js/api.js          ← capa fetch; redirige a /login si recibe 401
@@ -67,12 +59,28 @@ frontend/js/render.js       ← crea DOM de tarjetas; separa fijadas / otras
 frontend/js/modal.js        ← modal con modo lectura y modo edicion
 ```
 
+### Routing de archivos estaticos
+
+`frontend/` se monta en `/static`. Los archivos HTML (`index.html`, `login.html`) se sirven directamente via `FileResponse`, no a traves de `/static`. El JS y CSS se referencian como `/static/js/...` y `/static/css/...`.
+
+### Endpoints de la API
+
+```
+GET    /api/notes/          → lista todas las notas (pinned primero, luego updated_at desc)
+POST   /api/notes/          → crea nota; body: {title, content, color}
+GET    /api/notes/{id}      → obtiene una nota
+PUT    /api/notes/{id}      → actualiza nota; usa exclude_none=True (solo campos enviados se actualizan)
+DELETE /api/notes/{id}      → elimina nota
+PATCH  /api/notes/{id}/pin  → alterna pinned; actualiza updated_at
+```
+
 ### Flujo de autenticacion
 
 1. `GET /` → `main.py` verifica `request.session["logged_in"]`; si no existe redirige a `/login`
 2. `POST /login` con form-data → `auth.py` compara credenciales con `secrets.compare_digest` → setea sesion y redirige a `/`
-3. Todos los endpoints `/api/notes/*` tienen `Depends(require_auth)` que lanza 401 si no hay sesion
-4. `api.js` intercepta cualquier 401 y redirige el navegador a `/login`
+3. Login fallido → devuelve `login.html` con status 401 y header `X-Login-Error: 1`; el frontend detecta el header para mostrar el mensaje de error sin recargar
+4. Todos los endpoints `/api/notes/*` tienen `Depends(require_auth)` que lanza 401 si no hay sesion
+5. `api.js` intercepta cualquier 401 y redirige el navegador a `/login`
 
 ### Flujo de datos (notas)
 
@@ -84,9 +92,10 @@ frontend/js/modal.js        ← modal con modo lectura y modo edicion
 
 El modal tiene dos vistas dentro del mismo elemento (`#read-view` / `#edit-view`). `setMode('read'|'edit')` alterna su visibilidad:
 
-- Abrir nota existente → modo lectura (titulo, fecha, contenido completo como texto)
+- Abrir nota existente → modo lectura
 - Click en "Editar" dentro del modal → `enterEditMode()` rellena los inputs y cambia a modo edicion
 - Crear nota nueva → va directo a modo edicion
+- El modal recibe `onSave` y `onDelete` como callbacks; no conoce la API directamente
 
 ### Persistencia
 
@@ -94,12 +103,12 @@ El modal tiene dos vistas dentro del mismo elemento (`#read-view` / `#edit-view`
 - Antes de cada escritura se genera `notes.bak` como respaldo automatico
 - El ordenamiento (fijadas primero → `updated_at` desc) ocurre en `get_all_notes()`, no en el frontend
 - En Docker, `backend/data/` se monta como volumen nombrado `notas_data`
+- Si `notes.json` no existe, `_ensure_file()` lo crea con `{"notes": []}`
 
 ### Frontend
 
 - ES modules nativos (`type="module"`); no hay bundler ni dependencias npm
 - `render.js` recorta el contenido a 7 lineas con `content.split('\n').slice(0, 7)`
-- El modal recibe `onSave` y `onDelete` como callbacks; no conoce la API directamente
 
 ## Modelo de datos
 
@@ -116,4 +125,3 @@ El modal tiene dos vistas dentro del mismo elemento (`#read-view` / `#edit-view`
 ```
 
 `created_at` es inmutable. `updated_at` se actualiza en cada `PUT` y en `PATCH /{id}/pin`.
-
